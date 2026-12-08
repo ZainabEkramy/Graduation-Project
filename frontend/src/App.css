@@ -1084,3 +1084,99 @@ select:focus-visible {
   word-break: break-all;
   user-select: all;
 }
+
+
+/* =========================================
+   MQTT LIVE VITALS & ECG PANEL
+========================================= */
+
+.live-mqtt-panel {
+  margin-top: 20px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--hisn-soft-blue);
+  border: 1px solid var(--hisn-border);
+}
+
+.live-mqtt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.live-mqtt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(21, 101, 192, 0.12);
+  color: var(--hisn-blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.live-mqtt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.vital-metric-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--hisn-white);
+  border: 1px solid var(--hisn-border);
+  box-shadow: 0 6px 18px rgba(10, 46, 92, 0.04);
+}
+
+.vital-metric-label {
+  display: block;
+  color: var(--hisn-text);
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.vital-metric-value {
+  margin: 0;
+  color: var(--hisn-navy);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.vital-metric-status {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--hisn-blue);
+}
+
+.vital-metric-status.invalid {
+  color: #b42318;
+}
+
+.ecg-stream-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--hisn-white);
+  border: 1px solid var(--hisn-border);
+}
+
+.ecg-stream-values {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--hisn-background);
+  color: var(--hisn-navy);
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  direction: ltr;
+  word-break: break-word;
+}

@@ -354,6 +354,130 @@ const content = {
   },
 };
 
+function EcgWaveform({ samples = [], isArabic = false }) {
+  const width = 680;
+  const height = 160;
+  const padX = 14;
+  const padY = 18;
+
+  if (!Array.isArray(samples) || samples.length < 2) {
+    return (
+      <div
+        style={{
+          marginTop: "12px",
+          padding: "16px",
+          borderRadius: "12px",
+          background: "#0b1320",
+          color: "#94a3b8",
+          fontSize: "13px",
+          textAlign: "center",
+          border: "1px solid rgba(148,163,184,.2)",
+        }}
+      >
+        {isArabic
+          ? "في انتظار وصول عينات ECG من المحاكي لرسم الموجة..."
+          : "Waiting for ECG samples from simulator to render waveform..."}
+      </div>
+    );
+  }
+
+  const minVal = Math.min(...samples);
+  const maxVal = Math.max(...samples);
+  const diff = maxVal - minVal;
+
+  const points = samples
+    .map((val, idx) => {
+      const x =
+        padX + (idx / Math.max(samples.length - 1, 1)) * (width - padX * 2);
+      const norm = diff === 0 ? 0.5 : (val - minVal) / diff;
+      const y = height - padY - norm * (height - padY * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  const latestSample = samples[samples.length - 1];
+
+  return (
+    <div
+      style={{
+        marginTop: "12px",
+        padding: "14px",
+        borderRadius: "12px",
+        background: "#0b1320",
+        border: "1px solid rgba(45,212,191,.35)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "8px",
+          color: "#e2e8f0",
+          fontSize: "13px",
+        }}
+      >
+        <strong>
+          {isArabic ? "رسمة إشارة ECG المباشرة" : "Live ECG Waveform"}
+        </strong>
+        <span style={{ fontFamily: "monospace", color: "#2dd4bf" }}>
+          {latestSample.toFixed(4)}
+        </span>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", height: "160px", display: "block" }}
+        role="img"
+        aria-label={isArabic ? "رسمة ECG" : "ECG Waveform"}
+      >
+        {[0.25, 0.5, 0.75].map((r) => {
+          const y = padY + r * (height - padY * 2);
+          return (
+            <line
+              key={r}
+              x1={padX}
+              y1={y}
+              x2={width - padX}
+              y2={y}
+              stroke="rgba(148,163,184,.15)"
+              strokeDasharray="4 4"
+            />
+          );
+        })}
+
+        <polyline
+          fill="none"
+          stroke="#2dd4bf"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={points}
+        />
+      </svg>
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          marginTop: "6px",
+          fontSize: "11px",
+          color: "#94a3b8",
+          fontFamily: "monospace",
+        }}
+      >
+        <span>Min: {minVal.toFixed(4)}</span>
+        <span>
+          {isArabic
+            ? `آخر ${samples.length} عينة`
+            : `Last ${samples.length} samples`}
+        </span>
+        <span>Max: {maxVal.toFixed(4)}</span>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [currentPage, setCurrentPage] = useState("landing");
 
@@ -467,13 +591,8 @@ function App() {
   });
 
   const startX = useRef(null);
-
   const verificationStarted = useRef(false);
-
   const resetTokenHandled = useRef(false);
-
-  // Keep the latest language without restarting email verification.
-
   const languageRef = useRef(language);
 
   useEffect(() => {
@@ -481,8 +600,58 @@ function App() {
   }, [language]);
 
   const text = content[language];
-
   const isArabic = language === "ar";
+  const isAuthenticated = Boolean(accessToken && authenticatedUser);
+
+  const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+  const [mqttVitals, setMqttVitals] = useState(null);
+  const [mqttEcgHistory, setMqttEcgHistory] = useState([]);
+  const [mqttVitalsError, setMqttVitalsError] = useState("");
+
+  useEffect(() => {
+    if (currentPage !== "allPatients" || !isAuthenticated || !expandedPatientId) {
+      return;
+    }
+
+    let isActive = true;
+
+    const fetchMqttVitals = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/vitals/latest`);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        if (!isActive) return;
+
+        setMqttVitals(data);
+        setMqttVitalsError("");
+
+        if (Array.isArray(data.ecg_history) && data.ecg_history.length > 0) {
+          setMqttEcgHistory(data.ecg_history.slice(-60));
+        } else if (typeof data.ecg === "number") {
+          setMqttEcgHistory((prev) => [...prev.slice(-59), data.ecg]);
+        }
+      } catch (err) {
+        console.error("MQTT vitals error:", err);
+        if (isActive) {
+          setMqttVitalsError(
+            `${languageRef.current === "ar" ? "تعذر الاتصال بـ /api/vitals/latest" : "Unable to reach /api/vitals/latest"}: ${err.message}`
+          );
+        }
+      }
+    };
+
+    fetchMqttVitals();
+    const timer = setInterval(fetchMqttVitals, 2000);
+
+    return () => {
+      isActive = false;
+      clearInterval(timer);
+    };
+  }, [currentPage, isAuthenticated, expandedPatientId, API_BASE_URL]);
 
   // ==========================================
 
@@ -587,8 +756,6 @@ function App() {
       `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`,
     );
   }, []);
-
-  const isAuthenticated = Boolean(accessToken && authenticatedUser);
 
   // Load only the patients associated with the currently authenticated doctor.
 
@@ -885,7 +1052,6 @@ function App() {
     }));
 
     try {
-      // The backend decides the visit status (active), so status is not sent.
       const result = await createMedicalVisit(
         patientId,
         visitData,
@@ -1029,12 +1195,10 @@ function App() {
     setReadingError("");
     setReadingLoading(!isCurrentlyExpanded);
 
-    // Close any open visit form and clear its messages (patient data stays).
     setShowVisitForm({});
     setVisitFormMessage({ patientId: null, type: "", text: "" });
     resetNewVisit();
 
-    // Load the medical visits of the patient being opened.
     if (!isCurrentlyExpanded) {
       loadPatientVisits(patientId);
     }
@@ -1464,7 +1628,6 @@ function App() {
     setIsSelectingPatients(false);
     setPatientsLoading(false);
 
-    // Clear medical visits state
     setPatientVisits({});
     setVisitsLoading({});
     setVisitsError({});
@@ -1599,6 +1762,8 @@ function App() {
       setIsSubmitting(false);
     }
   };
+
+  const isEspConnected = Boolean(mqttVitals?.device_connected);
 
   return (
     <main className="app" dir={isArabic ? "rtl" : "ltr"}>
@@ -2415,7 +2580,6 @@ function App() {
                       const isSelected = selectedPatientIds.includes(
                         patient.id,
                       );
-                      const patientReading = isExpanded ? latestReading : null;
                       const visitsForPatient = patientVisits[patient.id];
                       const isVisitsLoading = Boolean(visitsLoading[patient.id]);
                       const visitsLoadError = visitsError[patient.id] || "";
@@ -2596,32 +2760,30 @@ function App() {
                               </div>
 
                               {/* Live vital readings */}
-                              <div
-                                style={{
-                                  marginTop: "20px",
-                                  padding: "16px",
-                                  borderRadius: "12px",
-                                  background: "rgba(84,139,128,.07)",
-                                }}
-                              >
-                                {renderSectionHeading(
-                                  "02",
-                                  isArabic
-                                    ? "القراءات الحيوية المباشرة"
-                                    : "Live Sensor Readings",
-                                )}
+                              <div className="live-mqtt-panel">
+                                <div className="live-mqtt-header">
+                                  {renderSectionHeading(
+                                    "02",
+                                    isArabic
+                                      ? "القراءات الحيوية المباشرة"
+                                      : "Live Sensor Readings",
+                                  )}
+                                  <span className="live-mqtt-badge">
+                                    {isArabic ? "تحديث كل 2 ثانية" : "Live • 2s"}
+                                  </span>
+                                </div>
 
-                                {readingLoading && !patientReading ? (
+                                {readingLoading && !mqttVitals ? (
                                   <p>
                                     {isArabic
                                       ? "جاري تحميل القراءات..."
                                       : "Loading readings..."}
                                   </p>
-                                ) : readingError ? (
-                                  <p style={{ color: "#b42318" }}>
-                                    {readingError}
+                                ) : mqttVitalsError ? (
+                                  <p className="form-message error">
+                                    {mqttVitalsError}
                                   </p>
-                                ) : !patientReading ? (
+                                ) : !mqttVitals ? (
                                   <p style={{ color: "#667085" }}>
                                     {isArabic
                                       ? "لا توجد قراءات حيوية مسجلة لهذا المريض حتى الآن."
@@ -2629,63 +2791,168 @@ function App() {
                                   </p>
                                 ) : (
                                   <>
-                                    <div
-                                      style={{
-                                        display: "grid",
-                                        gridTemplateColumns:
-                                          "repeat(auto-fit, minmax(130px, 1fr))",
-                                        gap: "12px",
-                                      }}
-                                    >
-                                      <div>
-                                        <strong>
+                                    <div className="live-mqtt-grid">
+                                      <div className="vital-metric-card">
+                                        <span className="vital-metric-label">
                                           {isArabic
-                                            ? "معدل القلب"
-                                            : "Heart Rate"}
-                                        </strong>
-                                        <p>
-                                          {patientReading.heart_rate ?? "—"}
-                                          {patientReading.heart_rate != null &&
-                                            " BPM"}
+                                            ? "معدل القلب (HR)"
+                                            : "Heart Rate (HR)"}
+                                        </span>
+                                        <p className="vital-metric-value">
+                                          {isEspConnected
+                                            ? mqttVitals.heart_rate_valid &&
+                                              mqttVitals.heart_rate_bpm > 0
+                                              ? `${mqttVitals.heart_rate_bpm} BPM`
+                                              : "-- BPM"
+                                            : isArabic
+                                            ? "الجهاز مش متوصل"
+                                            : "Device not connected"}
                                         </p>
+                                        <span
+                                          className={`vital-metric-status ${
+                                            isEspConnected &&
+                                            mqttVitals.heart_rate_valid
+                                              ? ""
+                                              : "invalid"
+                                          }`}
+                                        >
+                                          {!isEspConnected
+                                            ? isArabic
+                                              ? "الجهاز مش متوصل"
+                                              : "Device not connected"
+                                            : mqttVitals.heart_rate_valid
+                                            ? isArabic
+                                              ? "قراءة صالحة"
+                                              : "Valid"
+                                            : isArabic
+                                            ? "بانتظار ثبات القراءة"
+                                            : "Unstable / No signal"}
+                                        </span>
                                       </div>
 
-                                      <div>
-                                        <strong>SpO₂</strong>
-                                        <p>
-                                          {patientReading.spo2 ?? "—"}
-                                          {patientReading.spo2 != null && "%"}
+                                      <div className="vital-metric-card">
+                                        <span className="vital-metric-label">
+                                          {isArabic
+                                            ? "الأكسجين (SpO2)"
+                                            : "Oxygen (SpO2)"}
+                                        </span>
+                                        <p className="vital-metric-value">
+                                          {isEspConnected
+                                            ? mqttVitals.spo2_valid &&
+                                              mqttVitals.spo2_percent > 0
+                                              ? `${mqttVitals.spo2_percent} %`
+                                              : "-- %"
+                                            : isArabic
+                                            ? "الجهاز مش متوصل"
+                                            : "Device not connected"}
                                         </p>
+                                        <span
+                                          className={`vital-metric-status ${
+                                            isEspConnected &&
+                                            mqttVitals.spo2_valid
+                                              ? ""
+                                              : "invalid"
+                                          }`}
+                                        >
+                                          {!isEspConnected
+                                            ? isArabic
+                                              ? "الجهاز مش متوصل"
+                                              : "Device not connected"
+                                            : mqttVitals.spo2_valid
+                                            ? isArabic
+                                              ? "قراءة صالحة"
+                                              : "Valid"
+                                            : isArabic
+                                            ? "بانتظار ثبات القراءة"
+                                            : "Unstable / No signal"}
+                                        </span>
                                       </div>
 
-                                      <div>
-                                        <strong>
+                                      <div className="vital-metric-card">
+                                        <span className="vital-metric-label">
                                           {isArabic
                                             ? "درجة الحرارة"
                                             : "Temperature"}
-                                        </strong>
-                                        <p>
-                                          {patientReading.temperature ?? "—"}
-                                          {patientReading.temperature != null &&
-                                            " °C"}
+                                        </span>
+                                        <p className="vital-metric-value">
+                                          {isEspConnected
+                                            ? mqttVitals.temperature_valid
+                                              ? `${Number(
+                                                  mqttVitals.temperature_c,
+                                                ).toFixed(1)} °C`
+                                              : "-- °C"
+                                            : isArabic
+                                            ? "الجهاز مش متوصل"
+                                            : "Device not connected"}
                                         </p>
+                                        <span
+                                          className={`vital-metric-status ${
+                                            isEspConnected &&
+                                            mqttVitals.temperature_valid
+                                              ? ""
+                                              : "invalid"
+                                          }`}
+                                        >
+                                          {!isEspConnected
+                                            ? isArabic
+                                              ? "الجهاز مش متوصل"
+                                              : "Device not connected"
+                                            : mqttVitals.temperature_valid
+                                            ? isArabic
+                                              ? "قراءة صالحة"
+                                              : "Valid"
+                                            : isArabic
+                                            ? "خطأ في الحساس"
+                                            : "Sensor error"}
+                                        </span>
                                       </div>
 
-                                      <div>
-                                        <strong>ECG</strong>
-                                        <p>
-                                          {patientReading.ecg_file_reference ||
-                                            (isArabic
-                                              ? "لا يوجد ملف ECG"
-                                              : "No ECG file available")}
+                                      <div className="vital-metric-card">
+                                        <span className="vital-metric-label">
+                                          ECG (Latest)
+                                        </span>
+                                        <p className="vital-metric-value">
+                                          {typeof mqttVitals.ecg === "number"
+                                            ? mqttVitals.ecg.toFixed(5)
+                                            : "--"}
                                         </p>
+                                        <span className="vital-metric-status">
+                                          {mqttVitals.ecg_source ||
+                                            "python_dataset"}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <div className="ecg-stream-box">
+                                      <EcgWaveform
+                                        samples={mqttEcgHistory}
+                                        isArabic={isArabic}
+                                      />
+                                      <strong
+                                        style={{
+                                          display: "block",
+                                          marginTop: "12px",
+                                        }}
+                                      >
+                                        {isArabic
+                                          ? "آخر عينات ECG الواصلة للويبسايت:"
+                                          : "Recent ECG Samples on Dashboard:"}
+                                      </strong>
+                                      <div className="ecg-stream-values">
+                                        {mqttEcgHistory.length > 0
+                                          ? mqttEcgHistory
+                                              .map((v) => Number(v).toFixed(4))
+                                              .join(" | ")
+                                          : "No ECG samples received yet"}
                                       </div>
                                     </div>
 
                                     <p
                                       style={{
+                                        marginTop: "12px",
                                         marginBottom: 0,
                                         color: "#667085",
+                                        fontSize: "12px",
                                       }}
                                     >
                                       <strong>
@@ -2694,8 +2961,7 @@ function App() {
                                           : "Last updated:"}
                                       </strong>{" "}
                                       {formatPatientDateTime(
-                                        patientReading.recorded_at ||
-                                          patientReading.received_at,
+                                        mqttVitals.updated_at,
                                       )}
                                     </p>
                                   </>
@@ -2712,7 +2978,6 @@ function App() {
                                   border: "1px solid rgba(100,120,130,.18)",
                                 }}
                               >
-                                {/* Medical Visits Header + Add Visit Button */}
                                 <div
                                   style={{
                                     display: "flex",
@@ -2752,7 +3017,6 @@ function App() {
                                   )}
                                 </div>
 
-                                {/* Success / validation / save messages */}
                                 {visitMessage && (
                                   <p
                                     role={
@@ -2766,7 +3030,6 @@ function App() {
                                   </p>
                                 )}
 
-                                {/* Add Visit Form */}
                                 {isVisitFormOpen && (
                                   <form
                                     onSubmit={(event) =>
@@ -2973,7 +3236,6 @@ function App() {
                                   </form>
                                 )}
 
-                                {/* Loading / Error / Empty / Loaded */}
                                 {isVisitsLoading && !visitsForPatient ? (
                                   <p role="status">
                                     {isArabic
