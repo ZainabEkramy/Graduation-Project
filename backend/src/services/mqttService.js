@@ -1,9 +1,27 @@
+const fs = require("fs");
 const mqtt = require("mqtt");
 
-const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || "mqtt://localhost:1883";
+const caPath =
+  process.env.MQTT_CA_PATH ||
+  "D:/GraduationProject/project/Certificate/ca.crt";
+
+const caCert = fs.readFileSync(caPath);
+
+const MQTT_BROKER_URL =
+  process.env.MQTT_URL ||
+  process.env.MQTT_BROKER_URL ||
+  "mqtts://192.168.0.102:8883";
+
 const VITALS_TOPIC = process.env.MQTT_VITALS_TOPIC || "hisn/patient/vitals";
 const ECG_TOPIC = process.env.MQTT_ECG_TOPIC || "hisn/patient/data";
 const STATUS_TOPIC = process.env.MQTT_STATUS_TOPIC || "hisn/device/status";
+
+const mqttOptions = {
+  ca: caCert,
+  rejectUnauthorized: true,
+  reconnectPeriod: 3000,
+  connectTimeout: 10000,
+};
 
 const MAX_HISTORY = 60;
 const VITALS_TIMEOUT_MS = 7000;
@@ -47,7 +65,10 @@ function markDeviceOffline(nowIso = new Date().toISOString()) {
   }
 }
 
-function markDeviceOnline(nowTimestamp = Date.now(), nowIso = new Date(nowTimestamp).toISOString()) {
+function markDeviceOnline(
+  nowTimestamp = Date.now(),
+  nowIso = new Date(nowTimestamp).toISOString()
+) {
   lastVitalsAt = nowTimestamp;
   deviceConnected = true;
   latestVitals = {
@@ -76,10 +97,7 @@ function startMqttListener() {
 
   startVitalsTimeoutWatcher();
 
-  client = mqtt.connect(MQTT_BROKER_URL, {
-    reconnectPeriod: 3000,
-    connectTimeout: 10000,
-  });
+  client = mqtt.connect(MQTT_BROKER_URL, mqttOptions);
 
   client.on("connect", () => {
     console.log(`Backend connected to MQTT Broker: ${MQTT_BROKER_URL}`);
@@ -174,7 +192,12 @@ function startMqttListener() {
         }
       }
     } catch (err) {
-      console.error("MQTT payload parse error:", err.message);
+      console.error(
+        "MQTT payload parse error:",
+        err.message,
+        "| Raw:",
+        payload.toString("utf8")
+      );
     }
   });
 
@@ -186,7 +209,11 @@ function startMqttListener() {
 }
 
 function getLatestVitals() {
-  if (deviceConnected && lastVitalsAt > 0 && Date.now() - lastVitalsAt > VITALS_TIMEOUT_MS) {
+  if (
+    deviceConnected &&
+    lastVitalsAt > 0 &&
+    Date.now() - lastVitalsAt > VITALS_TIMEOUT_MS
+  ) {
     markDeviceOffline();
   }
 

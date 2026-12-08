@@ -1,12 +1,11 @@
-
 import time
 import json
 import pandas as pd
 import paho.mqtt.client as mqtt
 
 # ===== MQTT SETTINGS =====
-BROKER = "127.0.0.1"
-PORT = 1883
+BROKER = "192.168.0.102"
+PORT = 8883
 TOPIC = "hisn/patient/data"
 
 # ===== DATASET SETTINGS =====
@@ -30,6 +29,12 @@ print(f"Loaded {len(samples)} ECG samples")
 client = mqtt.Client(
     mqtt.CallbackAPIVersion.VERSION2,
     client_id="HISN_ECG_Simulator"
+)
+
+# إعدادات TLS
+client.tls_set(
+    ca_certs="D:/GraduationProject/project/Certificate/ca.crt",
+    tls_version=2,  # TLS 1.2 أو 1.3
 )
 
 client.connect(BROKER, PORT, 60)
